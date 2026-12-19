@@ -684,6 +684,33 @@ body.sidebar-collapsed .sidebar-gear-btn { margin-left: 0; }
   padding: 0 2px;
 }
 
+/* ====== 主页「状态摘要」 ======
+   状态面板下面那 400px 不再是空白，也不再塞营销文案：一排真实数据小卡片。
+   全部走主题变量（--surface-rgb / --ov-rgb / --text*），浅色下同样成立。 */
+.home-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 10px;
+  margin: 4px 0 22px;
+}
+.hs-tile {
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: rgba(var(--surface-rgb), 0.5);
+  border: 1px solid rgba(var(--ov-rgb), 0.06);
+}
+.hs-tile-label { font-size: .72rem; color: var(--text3); letter-spacing: .3px; }
+.hs-tile-value {
+  margin-top: 6px; font-size: 1.1rem; font-weight: 600; color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hs-tile-sub {
+  margin-top: 4px; font-size: .72rem; color: var(--text2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
 /* ====== 主页「当前状态」 ======
    主页要回答的是"我现在能不能玩、房间号多少"，不是"欢迎使用"。
    两态：未联机（给两个入口）／在房间里（房间号放大 + 复制 + 退出）。 */

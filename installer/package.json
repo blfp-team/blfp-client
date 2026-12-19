@@ -12,10 +12,10 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "adm-zip": "^0.5.16"
+    "adm-zip": "^0.6.1"
   },
   "devDependencies": {
-    "electron": "^31.0.0",
+    "electron": "^45.8.2",
     "electron-builder": "^24.13.3"
   },
   "build": {

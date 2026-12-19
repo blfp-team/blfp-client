@@ -785,6 +785,7 @@ function enterApp() {
   loadEtNodes();
   loadPublicRooms(true);
   loadFriends(true);
+  renderHomeStatus();
   loadAnnouncements();
   if (state.user.role === 'sponsor' && !sessionStorage.getItem('blfp_sponsor_welcome')) { sessionStorage.setItem('blfp_sponsor_welcome', '1'); toast(`感谢赞助，${state.user.username}，欢迎回来！`, 'success'); }
   syncPresence(true).catch((e) => logLine('在线状态同步失败: ' + e.message));
@@ -800,6 +801,8 @@ function enterApp() {
 function renderHomeStatus() {
   const box = $('home-status');
   if (!box) return;
+  /* 状态摘要跟着一起刷：房间/成员/登录态变化时它也必须一致 */
+  renderHomeSummary();
 
   const inRoom = Boolean(state.role && state.roomCode);
   if (!inRoom) {
@@ -839,6 +842,72 @@ function renderHomeStatus() {
         <button class="btn btn-outline" onclick="leaveRoom()">退出</button>
       </div>
     </div>`;
+}
+
+/* ============ 主页的「状态摘要」 ============
+   状态面板下方那 400px 留白用真实数据填满：账号 / 房间 / 公开房间 / 好友 / 客户端。
+   数据全部来自 state 与现有接口（/friends、/rooms/public，30 秒缓存），不写营销文案。
+   这里只做展示与缓存；不改变任何业务状态。 */
+const homeSummaryCache = { at: 0, token: null, friends: null, rooms: null, pending: null };
+
+function renderHomeSummary() {
+  const box = $('home-summary');
+  if (!box) return;
+
+  if (homeSummaryCache.token !== state.token) {
+    homeSummaryCache.token = state.token || null;
+    homeSummaryCache.at = 0;
+    homeSummaryCache.friends = null;
+    homeSummaryCache.rooms = null;
+  }
+
+  const roleNames = { admin: '管理员', sponsor: '赞助用户', user: '普通用户' };
+  const user = state.user || {};
+  const roleText = roleNames[user.role] || '普通用户';
+  const inRoom = Boolean(state.role && state.roomCode);
+  const roomValue = inRoom ? String(state.roomCode) : '未联机';
+  const roomSub = inRoom ? (state.role === 'host' ? '我是房主' : '我是房客') : '现在可以去创建或加入';
+  const rooms = homeSummaryCache.rooms;
+  const friends = homeSummaryCache.friends;
+  const version = (state.appInfo && state.appInfo.version) || '—';
+  const channel = state.updateChannel === 'test' ? '测试版' : '稳定版';
+  const host = String(state.server || '').replace(/^https?:\/\//i, '') || '—';
+  const tile = (label, value, sub) =>
+    `<div class="hs-tile"><div class="hs-tile-label">${escapeHtml(label)}</div>` +
+    `<div class="hs-tile-value">${escapeHtml(value)}</div>` +
+    `<div class="hs-tile-sub">${escapeHtml(sub)}</div></div>`;
+
+  box.innerHTML =
+    tile('账号', user.username || '未登录', roleText) +
+    tile('房间', roomValue, roomSub) +
+    tile('公开房间', rooms == null ? '—' : String(rooms), rooms == null ? '读取中' : '当前可加入') +
+    tile('好友', friends == null ? '—' : String(friends), friends == null ? '读取中' : '已添加的好友') +
+    tile('客户端', version, channel + ' · ' + host);
+
+  if (state.token) refreshHomeSummary();
+}
+
+async function refreshHomeSummary() {
+  if (!state.token || homeSummaryCache.pending) return;
+  const fresh = homeSummaryCache.token === state.token &&
+    homeSummaryCache.at > 0 && Date.now() - homeSummaryCache.at < 30000 &&
+    homeSummaryCache.friends != null && homeSummaryCache.rooms != null;
+  if (fresh) return;
+
+  homeSummaryCache.pending = (async () => {
+    try {
+      const [friends, rooms] = await Promise.all([
+        api('/friends').catch(() => null),
+        api('/rooms/public').catch(() => null),
+      ]);
+      if (Array.isArray(friends)) homeSummaryCache.friends = friends.length;
+      if (Array.isArray(rooms)) homeSummaryCache.rooms = rooms.length;
+      homeSummaryCache.at = Date.now();
+    } finally {
+      homeSummaryCache.pending = null;
+      renderHomeSummary();
+    }
+  })();
 }
 
 /* ============ 导航 ============ */
@@ -4334,7 +4403,7 @@ function restorePersonalization() {
     if (sel) sel.value = bgMode;
     setCustomBackground(bgMode);
   }
-  updateWelcomeText();
+  /* 旧欢迎语的 updateWelcomeText 已随主页改版删除；这里别再调它（会 ReferenceError） */
 }
 document.addEventListener('DOMContentLoaded', () => {
   restorePersonalization();

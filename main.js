@@ -76,6 +76,18 @@ function ensureFirewallRules() {
   });
 }
 
+/* 所有窗口共用的导航/弹窗锁：应用只加载本地 file:// 页面。
+   没有这层守卫时，一个被诱导的链接（或页面里注入的 <a target=_blank>）就能让窗口
+   导航到远程页面，或在默认浏览器外再弹一个 Electron 窗口。 */
+function hardenWebContents(win) {
+  const wc = win.webContents;
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  wc.on('will-navigate', (event, target) => {
+    if (!String(target || '').startsWith('file://')) event.preventDefault();
+  });
+  wc.on('will-attach-webview', (event) => event.preventDefault());
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1100,
@@ -95,10 +107,14 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      /* 渲染进程放进沙箱：preload 只用到 electron 的 contextBridge/ipcRenderer，沙箱下照常可用；
+         即使渲染层被 XSS 攻破，也拿不到 Node 能力 */
+      sandbox: true,
     },
     icon: path.join(__dirname, 'assets', 'icon.png'),
     autoHideMenuBar: true,
   });
+  hardenWebContents(mainWindow);
   /* 后台久了黑屏的自愈：恢复/聚焦/显示时强制重绘并通知渲染进程 */
   let lastHiddenAt = 0;
   function repaintWindow(force) {
@@ -142,7 +158,9 @@ function createWindow() {
     // 失焦且被遮挡时也降（Electron occlusion 检测）
     if (!mainWindow.isVisible() || mainWindow.isMinimized()) lowerPriority();
   });
-  mainWindow.webContents.setVisualZoomLevelLimits(1, 1);
+  /* 新版 Electron 里这是异步方法（返回 Promise）；窗口在启动瞬间被关掉时会 reject，
+     不接住就是 UnhandledPromiseRejection（Electron 45 实测踩到） */
+  try { Promise.resolve(mainWindow.webContents.setVisualZoomLevelLimits(1, 1)).catch(() => {}); } catch (e) {}
   mainWindow.on('unresponsive', () => {
     console.error('[BLFP] 界面无响应，尝试重绘');
     repaintWindow();
@@ -159,9 +177,16 @@ function createWindow() {
       isMainFrame,
     });
   });
-  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
-    if (level === 3) {
-      console.error('Renderer console error:', { message, line, sourceId });
+  /* Electron 45 起参数是单个事件对象（level 为 'error' 等字符串）；
+     旧写法 (event, level, ...) 的 level===3 永远不成立，渲染层报错就打不出来。 */
+  mainWindow.webContents.on('console-message', (event) => {
+    const lvl = event && event.level;
+    if (lvl === 'error' || lvl === 3) {
+      console.error('Renderer console error:', {
+        message: event && event.message,
+        line: event && event.lineNumber,
+        sourceId: event && event.sourceId,
+      });
     }
   });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -220,9 +245,11 @@ function openTunerWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
     autoHideMenuBar: true,
   });
+  hardenWebContents(tunerWindow);
   tunerWindow.loadFile(TUNER_HTML);
   tunerWindow.once('ready-to-show', () => {
     try { if (tunerWindow && !tunerWindow.isDestroyed()) tunerWindow.show(); } catch (e) {}
